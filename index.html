@@ -118,6 +118,10 @@ a{color:var(--blue)}
 .bar .n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .bar .track{height:10px;background:var(--chip);border-radius:5px;overflow:hidden}
 .bar .fill{height:100%;background:var(--accent);border-radius:5px}
+.adj-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:.85rem}
+.adj-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:6px 10px;color:var(--ink);min-width:0}
+.adj-list li span{min-width:0;overflow-wrap:anywhere}
+.adj-list button{font:600 .8rem var(--f-body);background:none;border:0;color:var(--bad);cursor:pointer;padding:2px 4px;flex:none}
 .bar .v{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--f-mono);font-size:.78rem}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -202,9 +206,11 @@ a{color:var(--blue)}
 <span class="hint">Pegue un enlace con permiso de lectura, o adjunte el archivo abajo.</span>
 </div>
 <div class="cond">
-<label class="l" for="adjuntos">Adjuntos (STL, STEP, 3MF, fotos, PDF · máximo combinado 10 MB)</label>
-<input accept=".stl,.step,.stp,.3mf,.obj,.jpg,.jpeg,.png,.webp,.pdf" id="adjuntos" multiple="True" name="attachment" type="file"/>
-<span class="hint">Los archivos se adjuntan al correo. Tamaño máximo combinado: 10 MB por envío.</span>
+<label class="l" for="adjuntos">Adjuntos (STL, STEP, 3MF, fotos, PDF · hasta 10 archivos y 10 MB en total)</label>
+<input accept=".stl,.step,.stp,.3mf,.obj,.jpg,.jpeg,.png,.webp,.pdf" id="adjuntos" multiple="True" type="file"/>
+<ul class="adj-list" id="adj-lista"></ul>
+<div hidden="" id="adj-campos"></div>
+<span class="hint">Puede seleccionar varios archivos a la vez o agregarlos en varias selecciones. Todos llegan en el mismo correo.</span>
 </div>
 <div class="f">
 <span class="l">Condiciones de trabajo de la pieza</span>
@@ -290,6 +296,11 @@ a{color:var(--blue)}
   const error = $('form-err');
   const fileInput = $('adjuntos');
   const MAX_TOTAL = 10 * 1024 * 1024;
+  const MAX_FILES = 10;
+  // FormSubmit adjunta un solo archivo por campo: cada archivo se envía en su propio campo (adjunto_1, adjunto_2…)
+  let archivos = [];
+  const soportaDT = (() => { try { return !!new DataTransfer().items; } catch (e) { return false; } })();
+  if (!soportaDT) fileInput.name = 'attachment';
 
   function checked(name) {
     const selected = document.querySelector(`input[name="${name}"]:checked`);
@@ -316,8 +327,39 @@ a{color:var(--blue)}
     $('colorOtro').required = otroColor;
   }
 
+  function listaActual() {
+    return soportaDT ? archivos : Array.from(fileInput.files || []);
+  }
+
   function totalFiles() {
-    return Array.from(fileInput.files || []).reduce((sum, file) => sum + file.size, 0);
+    return listaActual().reduce((sum, file) => sum + file.size, 0);
+  }
+
+  function pintarLista() {
+    const ul = $('adj-lista');
+    ul.innerHTML = '';
+    if (!soportaDT) return;
+    archivos.forEach((f, i) => {
+      const li = document.createElement('li');
+      const nombre = document.createElement('span');
+      nombre.textContent = f.name + ' · ' + formatMB(f.size);
+      const quitar = document.createElement('button');
+      quitar.type = 'button';
+      quitar.textContent = 'Quitar';
+      quitar.setAttribute('aria-label', 'Quitar ' + f.name);
+      quitar.addEventListener('click', () => { archivos.splice(i, 1); pintarLista(); revisarTamano(); });
+      li.append(nombre, quitar);
+      ul.appendChild(li);
+    });
+  }
+
+  function revisarTamano() {
+    const total = totalFiles();
+    if (total > MAX_TOTAL) {
+      error.textContent = `Los archivos seleccionados pesan ${formatMB(total)}. El máximo combinado permitido es 10 MB. Quite alguno o use un enlace.`;
+    } else {
+      error.textContent = '';
+    }
   }
 
   function formatMB(bytes) {
@@ -330,12 +372,21 @@ a{color:var(--blue)}
   });
 
   fileInput.addEventListener('change', () => {
-    const total = totalFiles();
-    if (total > MAX_TOTAL) {
-      error.textContent = `Los archivos seleccionados pesan ${formatMB(total)}. El máximo combinado permitido es 10 MB. Seleccione archivos más pequeños.`;
-    } else {
-      error.textContent = '';
+    if (soportaDT) {
+      Array.from(fileInput.files || []).forEach((f) => {
+        const repetido = archivos.some((a) => a.name === f.name && a.size === f.size);
+        if (!repetido) archivos.push(f);
+      });
+      fileInput.value = '';
+      if (archivos.length > MAX_FILES) {
+        archivos = archivos.slice(0, MAX_FILES);
+        pintarLista();
+        error.textContent = `Máximo ${MAX_FILES} archivos por solicitud. Se dejaron los primeros ${MAX_FILES}.`;
+        return;
+      }
+      pintarLista();
     }
+    revisarTamano();
   });
 
   form.addEventListener('submit', (event) => {
@@ -343,7 +394,7 @@ a{color:var(--blue)}
     const total = totalFiles();
     const has3D = checked('archivoEstado') === 'Archivo 3D';
     const hasLink = $('archivoLink').value.trim().length > 0;
-    const hasFiles = fileInput.files && fileInput.files.length > 0;
+    const hasFiles = listaActual().length > 0;
 
     if (total > MAX_TOTAL) {
       event.preventDefault();
@@ -358,6 +409,20 @@ a{color:var(--blue)}
       return;
     }
     error.textContent = '';
+    // Un campo de archivo por adjunto
+    if (soportaDT) {
+      const cont = $('adj-campos');
+      cont.innerHTML = '';
+      archivos.forEach((f, i) => {
+        const dt = new DataTransfer();
+        dt.items.add(f);
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.name = 'adjunto_' + (i + 1);
+        inp.files = dt.files;
+        cont.appendChild(inp);
+      });
+    }
     // Datos que se calculan al enviar
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
     const codigo = 'IMP-' + String(d.getFullYear()).slice(2) + p(d.getMonth() + 1) + p(d.getDate()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
