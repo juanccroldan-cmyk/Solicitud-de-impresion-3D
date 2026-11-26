@@ -143,6 +143,7 @@ a{color:var(--blue)}
 <input id="condiciones" name="condiciones_trabajo" type="hidden" value=""/>
 <input id="especialesTxt" name="requisitos_especiales" type="hidden" value=""/>
 <input name="_template" type="hidden" value="table"/>
+<input disabled="" id="autoresp" name="_autoresponse" type="hidden" value=""/>
 <input aria-hidden="true" autocomplete="off" name="_honey" style="display:none" tabindex="-1" type="text"/>
 
 <section class="block">
@@ -167,7 +168,7 @@ a{color:var(--blue)}
 </div>
 <div class="grid">
 <div class="f"><label class="l" for="fechaLimite">Fecha límite requerida</label><input id="fechaLimite" name="fecha_limite" required="True" type="date"/><span class="hint">Fecha en que la necesita. La entrega la confirma el taller según la cola y el tiempo real de impresión.</span></div>
-<div class="f" style="justify-content:center"><label class="inline"><input id="sinFecha" name="sin_fecha" type="checkbox" value="Sin fecha específica"/> Sin fecha específica</label></div>
+<div class="f" style="justify-content:center"><label class="inline"><input id="sinFecha" name="sin_fecha" type="checkbox" value="Sin fecha específica"/> Sin fecha específica</label><span class="hint" hidden="" id="aviso-sin-fecha" style="color:var(--warn)">La capacidad de impresión del taller es limitada y la cola se programa por fecha y prioridad. Las solicitudes sin fecha pueden esperar más. Si puede, indique una fecha aproximada.</span></div>
 </div>
 </section>
 <section class="block">
@@ -311,6 +312,7 @@ a{color:var(--blue)}
     const sinFecha = $('sinFecha').checked;
     $('fechaLimite').disabled = sinFecha;
     $('fechaLimite').required = !sinFecha;
+    $('aviso-sin-fecha').hidden = !sinFecha;
 
     const has3D = checked('archivoEstado') === 'Archivo 3D';
     $('c-link').hidden = !has3D;
@@ -430,6 +432,18 @@ a{color:var(--blue)}
     $('asunto').value = 'Solicitud 3D ' + codigo + ' · ' + $('pieza').value.trim() + ' · ' + checked('planta') + ' · ' + checked('prioridad') + ($('sinFecha').checked || !$('fechaLimite').value ? ' · Sin fecha' : ' · Entrega ' + $('fechaLimite').value);
     $('condiciones').value = Array.from(document.querySelectorAll('#requisitos input:checked')).map((i) => i.value).join('; ');
     $('especialesTxt').value = Array.from(document.querySelectorAll('#especiales input:checked')).map((i) => i.value).join('; ');
+    // Respuesta automática al solicitante solo cuando no indicó fecha
+    const autoresp = $('autoresp');
+    if ($('sinFecha').checked) {
+      autoresp.disabled = false;
+      autoresp.value = 'Hola. El taller recibió su solicitud de impresión 3D ' + codigo + ' (' + $('pieza').value.trim() + '). '
+        + 'Usted no indicó una fecha de entrega. La capacidad de impresión del taller es limitada y la cola se programa según la fecha requerida y la prioridad, '
+        + 'por lo que las solicitudes sin fecha pueden esperar más. Le recomendamos definir una fecha aproximada y enviarla al taller por correo o Teams '
+        + '(juan.castrillon@si-3.tech) indicando el código ' + codigo + '. Abajo encontrará una copia de su solicitud.';
+    } else {
+      autoresp.disabled = true;
+      autoresp.value = '';
+    }
     $('next').value = location.origin + location.pathname + '?enviado=1';
     const button = $('enviar');
     button.disabled = true;
